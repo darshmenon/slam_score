@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slam_score"
+version = "0.1.0"
+description = "Score a recorded SLAM run against true walls (wall accuracy, ghost cells, travel, map->odom gaps), independent of any live probe"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.8"
+dependencies = ["numpy", "scipy"]
+
+[project.scripts]
+slam_score = "slam_score.cli:main"
+
+[tool.setuptools]
+packages = ["slam_score"]

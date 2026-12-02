@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from .core import grid_points, max_gap, path_length, truth_points, wall_metrics
+from .core import grid_points, max_gap, overlay_plot, path_length, truth_points, wall_metrics
 
 
 def main(argv=None):
@@ -16,6 +16,7 @@ def main(argv=None):
     ap.add_argument('--wall-pct', type=float, default=70.0, help='min %% of SLAM wall cells within 10 cm of a true wall')
     ap.add_argument('--max-ghost', type=int, default=None, help='max wall cells > 0.5 m from any true wall')
     ap.add_argument('--max-gap', type=float, default=2.0, help='max seconds between map->odom updates')
+    ap.add_argument('--plot', metavar='PNG', help='also write an overlay picture (needs matplotlib)')
     a = ap.parse_args(argv)
     import rosbag2_py
     from nav_msgs.msg import OccupancyGrid, Odometry
@@ -38,7 +39,10 @@ def main(argv=None):
         sys.exit('no /map in the bag')
     m = deserialize_message(last_map, OccupancyGrid)
     pts = grid_points(m.data, m.info.width, m.info.height, m.info.resolution, m.info.origin.position.x, m.info.origin.position.y)
-    wm = wall_metrics(pts, truth_points(a.truth_pgm, a.truth_yaml))
+    truth = truth_points(a.truth_pgm, a.truth_yaml)
+    wm = wall_metrics(pts, truth)
+    if a.plot:
+        overlay_plot(pts, truth, a.plot)
     travel, gap = path_length(gt), max_gap(mo)
     print(f"walls within 10 cm {wm['within10_pct']:.0f}%  mean {wm['mean_cm']:.1f} cm  median {wm['median_cm']:.1f} cm  "
           f"ghost >0.5 m {wm['ghost_05']}  >1 m {wm['ghost_1']}  travel {travel:.1f} m  longest map->odom gap {gap:.2f} s")

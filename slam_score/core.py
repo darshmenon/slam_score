@@ -44,3 +44,21 @@ def truth_points(pgm_path, yaml_path):
     res = float(re.search(r'resolution:\s*([\d.eE+-]+)', y).group(1))
     ty, tx = np.nonzero(px < 50)
     return np.stack([ox + (tx + .5) * res, oy + (ty + .5) * res], 1)
+
+
+def overlay_plot(slam_pts, true_pts, path, title=''):
+    """PNG: true walls grey, SLAM wall cells within 10 cm blue, 10-50 cm orange, over 50 cm red (ghost cells)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from scipy.spatial import cKDTree
+    s, t = np.asarray(slam_pts, float), np.asarray(true_pts, float)
+    d = cKDTree(t).query(s)[0]
+    fig, ax = plt.subplots(figsize=(7, 7))
+    ax.scatter(t[:, 0], t[:, 1], s=2, c='#bbbbbb', label='true walls')
+    for lo, hi, col, lab in ((0, .1, '#1f77b4', 'within 10 cm'), (.1, .5, '#ff7f0e', '10-50 cm'), (.5, 1e9, '#d62728', 'ghost (>50 cm)')):
+        m = (d >= lo) & (d < hi)
+        ax.scatter(s[m, 0], s[m, 1], s=3, c=col, label=f'{lab} ({int(m.sum())})')
+    ax.set_aspect('equal'); ax.legend(loc='upper right', markerscale=4, fontsize=8)
+    ax.set_title(title or 'SLAM wall cells vs true walls'); ax.set_xlabel('x (m)'); ax.set_ylabel('y (m)')
+    fig.tight_layout(); fig.savefig(path, dpi=110); plt.close(fig)

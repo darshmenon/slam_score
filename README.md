@@ -13,7 +13,11 @@ Reads `/map` (last message), `/ground_truth` (`nav_msgs/Odometry`) and `/tf` fro
 - travelled distance from ground truth (below `--min-travel` the run is INVALID, not FAIL)
 - longest gap between `map->odom` updates
 
-Exit 0 only if every threshold passes. Thresholds are arguments: declare them before the run.
+Add `--plot out.png` to also draw the overlay below (needs matplotlib). Exit 0 only if every threshold passes. Thresholds are arguments: declare them before the run.
+
+![SLAM wall cells against true walls: blue within 10 cm, orange 10-50 cm, red ghost cells](docs/maze_overlay.png)
+
+The picture shows the real defect: the walls the robot saw are sharp (blue), and the 281 red ghost cells are scattered clusters, mostly in unexplored space and outside the walls, not a blur.
 
 ## Tested with rosnav
 Run on a Gazebo maze (3D lidar, RTAB-Map, headless) from the [rosnav](https://github.com/darshmenon/rosnav) project: 600 s run, 12.5 m travelled.

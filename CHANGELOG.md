@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `--plot PNG`: overlay of SLAM wall cells on the true walls (within 10 cm, 10-50 cm, ghost cells), with a test and the maze example in the README.
 - README: "Tested with rosnav" section with the maze result.
 
 ## 0.1.0

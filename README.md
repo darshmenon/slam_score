@@ -15,6 +15,17 @@ Reads `/map` (last message), `/ground_truth` (`nav_msgs/Odometry`) and `/tf` fro
 
 Exit 0 only if every threshold passes. Thresholds are arguments: declare them before the run.
 
+## Tested with rosnav
+Run on a Gazebo maze (3D lidar, RTAB-Map, headless) from the [rosnav](https://github.com/darshmenon/rosnav) project: 600 s run, 12.5 m travelled.
+
+| Check | Result |
+|---|---|
+| Wall cells within 10 cm of a true wall | 86% (median 3.5 cm, mean 19.8 cm) |
+| Ghost cells over 0.5 m / over 1 m from any wall | 281 / 195 |
+| Longest `map->odom` gap | 0.06 s |
+
+The same map had been scored 55% by a live probe whose reference map was missing most walls; this tool gave the 86% and showed the real defect was ghost cells, not blur. A config change meant to remove the ghost cells has not been confirmed yet. Only the last 217 s of that run were recorded, and it is one run in one world.
+
 ## Limits
 - The truth map must be in the same frame as `/map` (same origin and spawn). It does not align the two.
 - Wall cells only; no pose error, no free-space check.

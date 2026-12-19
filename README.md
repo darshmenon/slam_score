@@ -28,6 +28,8 @@ Run on a Gazebo maze (3D lidar, RTAB-Map, headless) from the [rosnav](https://gi
 | Ghost cells over 0.5 m / over 1 m from any wall | 281 / 195 |
 | Longest `map->odom` gap | 0.06 s |
 
+Re-run 2026-12-19 on the recorded bag itself (`/home/asimov/overnight/slam3d_live/rec/bag`, 217 s, `/map` `/ground_truth` `/tf`, truth `truth_maze.pgm`): the same numbers came out (86%, mean 19.8 cm, median 3.5 cm, ghost 281 / 195, travel 12.5 m, longest `map->odom` gap 0.06 s, PASS). Only this one bag was available; no other recorded run was scored.
+
 The same map had been scored 55% by a live probe whose reference map was missing most walls; this tool gave the 86% and showed the real defect was ghost cells, not blur. A config change meant to remove the ghost cells has not been confirmed yet. Only the last 217 s of that run were recorded, and it is one run in one world.
 
 ## Limits
@@ -35,5 +37,6 @@ The same map had been scored 55% by a live probe whose reference map was missing
 - Wall cells only; no pose error, no free-space check.
 - Needs ROS 2 (`rosbag2_py`) for the command line; the helpers in `slam_score.core` need only numpy and scipy.
 - Tested on synthetic grids. One real use so far: a Gazebo maze with a 3D-lidar RTAB-Map run.
+- Tested on: 2026-12-20, one saved rosnav Gazebo maze bag (3D-lidar RTAB-Map, 692 s, `/map` `/ground_truth` `/tf`) scored against rosnav's saved `map_maze` map as truth, default settings: FAIL (44% of walls within 10 cm, median 11.9 cm, 787 ghost cells over 0.5 m). That truth map was saved from a SLAM run, not drawn from the world geometry, so the FAIL says little about the SLAM run itself. Simulated robot only.
 
 Apache-2.0.

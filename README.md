@@ -9,6 +9,7 @@ python3 -m slam_score BAG --truth-pgm truth.pgm --truth-yaml truth.yaml --max-gh
 Reads `/map` (last message), `/ground_truth` (`nav_msgs/Odometry`) and `/tf` from the bag. Reports:
 
 - % of SLAM wall cells within 10 cm of a true wall, plus mean and median distance
+- percent of true wall cells that have a SLAM wall cell within 10 cm (completeness); `--json` prints everything as one JSON line; `--align` first fits the map to the truth with rigid ICP (use it when the map frame is offset); `--free-check` reports how many known-free truth cells hold a SLAM wall cell
 - ghost cells: wall cells more than 0.5 m and more than 1 m from any true wall
 - travelled distance from ground truth (below `--min-travel` the run is INVALID, not FAIL)
 - longest gap between `map->odom` updates
@@ -40,3 +41,15 @@ The same map had been scored 55% by a live probe whose reference map was missing
 - Tested on: 2026-12-20, one saved rosnav Gazebo maze bag (3D-lidar RTAB-Map, 692 s, `/map` `/ground_truth` `/tf`) scored against rosnav's saved `map_maze` map as truth, default settings: FAIL (44% of walls within 10 cm, median 11.9 cm, 787 ghost cells over 0.5 m). That truth map was saved from a SLAM run, not drawn from the world geometry, so the FAIL says little about the SLAM run itself. Simulated robot only.
 
 Apache-2.0.
+
+## Works well with
+
+| Repo | How |
+|---|---|
+| [slam_doctor](https://github.com/darshmenon/slam_doctor) | live health while running |
+| [run_hygiene](https://github.com/darshmenon/run_hygiene) | pass rules |
+| [lio-vio-fusion-tools](https://github.com/darshmenon/lio-vio-fusion-tools) | bag to TUM and evo scoring |
+| [nav_explore_eval](https://github.com/darshmenon/nav_explore_eval) | exploration scoring |
+| [rosnav](https://github.com/darshmenon/rosnav) | uses or checks this repo |
+
+More robotics tools and stacks: [github.com/darshmenon](https://github.com/darshmenon?tab=repositories). If this helps you, a star on the repos you use is appreciated.

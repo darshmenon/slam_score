@@ -12,7 +12,8 @@ def wall_metrics(slam_pts, true_pts):
     """slam_pts, true_pts: (N,2) metres in the same frame. Distance of each SLAM wall cell to the nearest true wall cell."""
     from scipy.spatial import cKDTree
     d = cKDTree(np.asarray(true_pts, float)).query(np.asarray(slam_pts, float))[0]
-    return dict(n=int(len(d)), within10_pct=float(100 * np.mean(d < 0.10)), mean_cm=float(100 * d.mean()),
+    back = cKDTree(np.asarray(slam_pts, float)).query(np.asarray(true_pts, float))[0]   # true wall -> nearest SLAM cell
+    return dict(n=int(len(d)), complete10_pct=float(100 * np.mean(back < 0.10)), within10_pct=float(100 * np.mean(d < 0.10)), mean_cm=float(100 * d.mean()),
                 median_cm=float(100 * np.median(d)), ghost_05=int(np.sum(d > 0.5)), ghost_1=int(np.sum(d > 1.0)))
 
 
@@ -44,6 +45,85 @@ def truth_points(pgm_path, yaml_path):
     res = float(re.search(r'resolution:\s*([\d.eE+-]+)', y).group(1))
     ty, tx = np.nonzero(px < 50)
     return np.stack([ox + (tx + .5) * res, oy + (ty + .5) * res], 1)
+
+
+def truth_free_points(pgm_path, yaml_path):
+    """Known-free cells (light pixels, > 250) of the ground-truth image, in the same form as truth_points."""
+    raw = open(pgm_path, 'rb').read()
+    mm = re.match(rb'P5\s+(\d+)\s+(\d+)\s+(\d+)\s', raw)
+    w, h = int(mm[1]), int(mm[2])
+    px = np.frombuffer(raw[mm.end():mm.end() + w * h], np.uint8).reshape(h, w)[::-1]
+    y = open(yaml_path).read()
+    ox, oy = map(float, re.search(r'origin:\s*\[([-\d.eE+]+),\s*([-\d.eE+]+)', y).groups())
+    res = float(re.search(r'resolution:\s*([\d.eE+-]+)', y).group(1))
+    ty, tx = np.nonzero(px > 250)
+    return np.stack([ox + (tx + .5) * res, oy + (ty + .5) * res], 1)
+
+
+def free_space_metrics(slam_pts, free_pts, true_wall_pts, res, margin=0.2):
+    """Fraction of known-free truth cells (at least `margin` m from any true wall, so small misalignment at
+    walls is not counted) that hold a SLAM occupied cell. Returns dict(free_cells, occupied_in_free, occupied_in_free_pct)."""
+    from scipy.spatial import cKDTree
+    free = np.asarray(free_pts, float)
+    if len(free) == 0:
+        return dict(free_cells=0, occupied_in_free=0, occupied_in_free_pct=0.0)
+    free = free[cKDTree(np.asarray(true_wall_pts, float)).query(free)[0] >= margin]
+    if len(free) == 0:
+        return dict(free_cells=0, occupied_in_free=0, occupied_in_free_pct=0.0)
+    d = cKDTree(np.asarray(slam_pts, float)).query(free)[0]
+    n = int(np.sum(d <= res / 2 * 1.5))
+    return dict(free_cells=int(len(free)), occupied_in_free=n, occupied_in_free_pct=float(100 * n / len(free)))
+
+
+def icp_align(slam_pts, true_pts, iters=30, max_dist=1.0):
+    """Rigid 2-D ICP of SLAM wall cells onto the true walls. Returns (aligned_points, R, t, rms_before, rms_after).
+    Pairs farther than max_dist are ignored each round so ghost cells do not pull the fit."""
+    from scipy.spatial import cKDTree
+    s0 = np.asarray(slam_pts, float)
+    tree = cKDTree(np.asarray(true_pts, float))
+    tp = np.asarray(true_pts, float)
+    R, t, cur = np.eye(2), np.zeros(2), s0.copy()
+    rms0 = float(np.sqrt(np.mean(tree.query(s0)[0] ** 2)))
+    for _ in range(iters):
+        d, i = tree.query(cur)
+        m = d < max_dist
+        if m.sum() < 3:
+            break
+        a, b = cur[m], tp[i[m]]
+        ca, cb = a.mean(0), b.mean(0)
+        U, _, Vt = np.linalg.svd((a - ca).T @ (b - cb))
+        Ri = Vt.T @ U.T
+        if np.linalg.det(Ri) < 0:
+            Vt[-1] *= -1
+            Ri = Vt.T @ U.T
+        ti = cb - Ri @ ca
+        cur = cur @ Ri.T + ti
+        R, t = Ri @ R, Ri @ t + ti
+        if np.linalg.norm(ti) < 1e-6 and abs(Ri[1, 0]) < 1e-7:
+            break
+    return cur, R, t, rms0, float(np.sqrt(np.mean(tree.query(cur)[0] ** 2)))
+
+
+def ate_rpe(est_xy, gt_xy, delta=10, align=True):
+    """Absolute trajectory error (RMSE, m) and relative pose error (RMSE of translation over `delta` samples, m) between
+    two already time-matched (N,2) paths. With align=True the estimate is first fitted to the truth with a rigid 2-D
+    transform (Umeyama without scale), as evo's `--align` does. Pure numpy; for the full TUM-style tools use evo."""
+    e, g = np.asarray(est_xy, float), np.asarray(gt_xy, float)
+    if len(e) != len(g) or len(e) < 2:
+        raise ValueError('need two paths of the same length, at least 2 points')
+    if align:
+        ce, cg = e.mean(0), g.mean(0)
+        U, _, Vt = np.linalg.svd((e - ce).T @ (g - cg))
+        R = Vt.T @ U.T
+        if np.linalg.det(R) < 0:
+            Vt[-1] *= -1
+            R = Vt.T @ U.T
+        e = (e - ce) @ R.T + cg
+    ate = float(np.sqrt(np.mean(np.sum((e - g) ** 2, axis=1))))
+    k = min(max(1, int(delta)), len(e) - 1)
+    err = (e[k:] - e[:-k]) - (g[k:] - g[:-k])
+    rpe = float(np.sqrt(np.mean(np.sum(err ** 2, axis=1))))
+    return dict(ate_rmse_m=ate, rpe_rmse_m=rpe, rpe_delta=k, n=int(len(e)))
 
 
 def overlay_plot(slam_pts, true_pts, path, title=''):

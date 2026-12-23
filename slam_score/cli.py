@@ -2,9 +2,35 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
-from .core import grid_points, max_gap, overlay_plot, path_length, truth_points, wall_metrics
+import numpy as np
+
+from .core import free_space_metrics, grid_points, icp_align, truth_free_points, max_gap, overlay_plot, path_length, truth_points, wall_metrics
+
+
+def shared_report(wm, travel, gap, ok, a):
+    """Findings for the shared doctor schema (ros2-doctor-tools/docs/json_schema.md), from the score and the limits."""
+    from . import _doctor_json as dj
+    items = []
+    if travel < a.min_travel:
+        items.append(('ERROR', 'TRAVEL_TOO_SHORT', f'ground truth path {travel:.1f} m < {a.min_travel:g} m: score is INVALID',
+                      dict(travel_m=travel, min_travel_m=a.min_travel)))
+    if wm['within10_pct'] < a.wall_pct:
+        items.append(('ERROR', 'WALLS_OFF_TRUTH', f"only {wm['within10_pct']:.0f}% of wall cells within 10 cm of a true wall (< {a.wall_pct:g}%)",
+                      dict(within10_pct=wm['within10_pct'], min_pct=a.wall_pct)))
+    if a.max_ghost is not None and wm['ghost_05'] > a.max_ghost:
+        items.append(('ERROR', 'GHOST_WALLS', f"{wm['ghost_05']} wall cells > 0.5 m from any true wall (> {a.max_ghost})",
+                      dict(ghost_05=wm['ghost_05'], max_ghost=a.max_ghost)))
+    if gap >= a.max_gap:
+        items.append(('ERROR', 'MAP_ODOM_GAP', f'map->odom stopped for {gap:.1f} s (>= {a.max_gap:g} s)',
+                      dict(max_map_odom_gap_s=gap, limit_s=a.max_gap)))
+    if not items:
+        items.append(('OK', 'SLAM_SCORE_PASS', 'map matches the ground truth within the limits',
+                      dict(within10_pct=wm['within10_pct'], travel_m=travel)))
+    return dj.shared_fields('slam_score', dj.pkg_version('slam_score'),
+                            [dj.finding(c, lv, m, e) for lv, c, m, e in items], 0 if ok else 1)
 
 
 def main(argv=None):
@@ -16,6 +42,9 @@ def main(argv=None):
     ap.add_argument('--wall-pct', type=float, default=70.0, help='min %% of SLAM wall cells within 10 cm of a true wall')
     ap.add_argument('--max-ghost', type=int, default=None, help='max wall cells > 0.5 m from any true wall')
     ap.add_argument('--max-gap', type=float, default=2.0, help='max seconds between map->odom updates')
+    ap.add_argument('--align', action='store_true', help='fit the SLAM wall cells to the truth with rigid ICP first (use when the map frame is offset)')
+    ap.add_argument('--free-check', action='store_true', help='also report the share of known-free truth cells that hold a SLAM wall cell')
+    ap.add_argument('--json', action='store_true', help='print one JSON line instead of the text lines')
     ap.add_argument('--plot', metavar='PNG', help='also write an overlay picture (needs matplotlib)')
     a = ap.parse_args(argv)
     import rosbag2_py
@@ -40,15 +69,33 @@ def main(argv=None):
     m = deserialize_message(last_map, OccupancyGrid)
     pts = grid_points(m.data, m.info.width, m.info.height, m.info.resolution, m.info.origin.position.x, m.info.origin.position.y)
     truth = truth_points(a.truth_pgm, a.truth_yaml)
+    extra = {}
+    if a.align:
+        pts, R, tv, r0, r1 = icp_align(pts, truth)
+        extra['align'] = dict(rms_before_m=r0, rms_after_m=r1, shift_m=[float(tv[0]), float(tv[1])],
+                              rotation_deg=float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))))
     wm = wall_metrics(pts, truth)
+    if a.free_check:
+        extra['free'] = free_space_metrics(pts, truth_free_points(a.truth_pgm, a.truth_yaml), truth, m.info.resolution)
     if a.plot:
         overlay_plot(pts, truth, a.plot)
     travel, gap = path_length(gt), max_gap(mo)
-    print(f"walls within 10 cm {wm['within10_pct']:.0f}%  mean {wm['mean_cm']:.1f} cm  median {wm['median_cm']:.1f} cm  "
-          f"ghost >0.5 m {wm['ghost_05']}  >1 m {wm['ghost_1']}  travel {travel:.1f} m  longest map->odom gap {gap:.2f} s")
     ok = (wm['within10_pct'] >= a.wall_pct and travel >= a.min_travel and gap < a.max_gap
           and (a.max_ghost is None or wm['ghost_05'] <= a.max_ghost))
-    print('PASS' if ok else 'FAIL' if travel >= a.min_travel else 'INVALID (travel too short)')
+    verdict = 'PASS' if ok else 'FAIL' if travel >= a.min_travel else 'INVALID'
+    if a.json:
+        print(json.dumps(dict(wm, **extra, travel_m=travel, max_map_odom_gap_s=gap, verdict=verdict,
+                              **shared_report(wm, travel, gap, ok, a))))
+        return 0 if ok else 1
+    if 'align' in extra:
+        al = extra['align']
+        print(f"aligned with ICP: rms {al['rms_before_m']:.3f} -> {al['rms_after_m']:.3f} m, shift {al['shift_m'][0]:.2f},{al['shift_m'][1]:.2f} m, rotation {al['rotation_deg']:.1f} deg")
+    if 'free' in extra:
+        print(f"SLAM wall cells in known-free space: {extra['free']['occupied_in_free']} of {extra['free']['free_cells']} cells ({extra['free']['occupied_in_free_pct']:.1f}%)")
+    print(f"truth walls covered within 10 cm {wm['complete10_pct']:.0f}%")
+    print(f"walls within 10 cm {wm['within10_pct']:.0f}%  mean {wm['mean_cm']:.1f} cm  median {wm['median_cm']:.1f} cm  "
+          f"ghost >0.5 m {wm['ghost_05']}  >1 m {wm['ghost_1']}  travel {travel:.1f} m  longest map->odom gap {gap:.2f} s")
+    print('INVALID (travel too short)' if verdict == 'INVALID' else verdict)
     return 0 if ok else 1
 
 

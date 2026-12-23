@@ -40,3 +40,53 @@ def test_truth_points_from_pgm(tmp_path):
     (tmp_path / 't.yaml').write_text('resolution: 0.1\norigin: [1.0, 2.0, 0.0]\n')
     p = truth_points(str(tmp_path / 't.pgm'), str(tmp_path / 't.yaml'))
     assert p.shape == (1, 2) and abs(p[0, 0] - 1.25) < 1e-9 and abs(p[0, 1] - 2.05) < 1e-9
+
+
+def test_completeness_drops_when_walls_missing():
+    half = _wall()[:50]
+    m = wall_metrics(half, _wall())
+    assert m['within10_pct'] == 100.0 and m['complete10_pct'] < 60
+    assert wall_metrics(_wall(), _wall())['complete10_pct'] == 100.0
+
+
+def test_icp_recovers_shift_and_free_space_counts():
+    from slam_score.core import free_space_metrics, icp_align
+    rng = np.random.default_rng(1)
+    walls = np.vstack([np.stack([np.linspace(0, 6, 200), np.zeros(200)], 1), np.stack([np.zeros(200), np.linspace(0, 4, 200)], 1)])
+    moved = walls + [0.3, -0.2]
+    al, R, t, r0, r1 = icp_align(moved, walls)
+    assert r1 < 0.2 * r0 and wall_metrics(al, walls)['within10_pct'] > 95
+    gx, gy = np.meshgrid(np.arange(1, 6, 0.25), np.arange(1, 4, 0.25))
+    free = np.stack([gx.ravel(), gy.ravel()], 1)
+    clean = free_space_metrics(walls, free, walls, 0.05)
+    dirty = free_space_metrics(np.vstack([walls, free[:10]]), free, walls, 0.05)
+    assert clean['occupied_in_free'] == 0 and dirty['occupied_in_free'] > 0
+
+
+def test_shared_report_follows_doctor_schema():
+    from types import SimpleNamespace
+    from slam_score.cli import shared_report
+    a = SimpleNamespace(min_travel=10.0, wall_pct=70.0, max_ghost=5, max_gap=2.0)
+    wm = wall_metrics(_wall(), _wall())
+    assert not {'schema_version', 'tool', 'version', 'status', 'exit_code', 'findings'} & set(wm)
+    ok = shared_report(wm, 12.0, 0.5, True, a)
+    assert ok['schema_version'] == 1 and ok['tool'] == 'slam_score' and ok['status'] == 'ok' and ok['exit_code'] == 0
+    assert ok['findings'][0]['code'] == 'SLAM_SCORE_PASS' and ok['findings'][0]['severity'] == 'info'
+    bad = shared_report(dict(wm, within10_pct=40.0, ghost_05=9), 3.0, 3.0, False, a)
+    assert bad['status'] == 'error' and bad['exit_code'] == 1
+    assert {f['code'] for f in bad['findings']} == {'TRAVEL_TOO_SHORT', 'WALLS_OFF_TRUTH', 'GHOST_WALLS', 'MAP_ODOM_GAP'}
+    assert all(set(f) == {'code', 'severity', 'message', 'evidence'} for f in bad['findings'])
+
+
+def test_ate_rpe_align_removes_a_rigid_offset():
+    from slam_score.core import ate_rpe
+    t = np.linspace(0, 6, 120)
+    gt = np.stack([t, np.sin(t)], 1)
+    th = 0.3
+    R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    est = gt @ R.T + [2.0, -1.0]
+    assert ate_rpe(est, gt)['ate_rmse_m'] < 1e-6
+    assert ate_rpe(est, gt, align=False)['ate_rmse_m'] > 1.0
+    noisy = gt + np.random.default_rng(0).normal(0, 0.05, gt.shape)
+    r = ate_rpe(noisy, gt)
+    assert 0.03 < r['ate_rmse_m'] < 0.08 and r['rpe_rmse_m'] > 0

@@ -1,7 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `core.ate_rpe`: ATE and RPE (RMSE) of two time-matched 2-D paths, with optional rigid alignment. Library function only, not in the CLI yet.
 - `--plot PNG`: overlay of SLAM wall cells on the true walls (within 10 cm, 10-50 cm, ghost cells), with a test and the maze example in the README.
+- `--json`: one JSON line with every metric and the verdict.
+- `complete10_pct`: percent of true wall cells with a SLAM wall cell within 10 cm (the recall side; printed as a separate line).
 - README: "Tested with rosnav" section with the maze result.
 
 ## 0.1.0

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "slam_score"
 version = "0.1.0"
 description = "Score a recorded SLAM run against true walls (wall accuracy, ghost cells, travel, map->odom gaps), independent of any live probe"
-readme = "README.md"
+dynamic = ["readme"]
 license = { text = "Apache-2.0" }
 requires-python = ">=3.8"
 dependencies = ["numpy", "scipy"]

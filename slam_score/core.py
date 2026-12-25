@@ -34,28 +34,32 @@ def grid_points(data, width, height, res, ox, oy, occ=65):
     return np.stack([ox + (xs + .5) * res, oy + (ys + .5) * res], 1)
 
 
-def truth_points(pgm_path, yaml_path):
-    """True wall cells (dark pixels) from a ground-truth map image + map yaml (resolution, origin)."""
+def _read_truth(pgm_path, yaml_path):
+    """Binary PGM pixels (row 0 = lowest y) and the map yaml's resolution and origin. PGM header comments are allowed
+    (GIMP and some map savers write one)."""
     raw = open(pgm_path, 'rb').read()
-    mm = re.match(rb'P5\s+(\d+)\s+(\d+)\s+(\d+)\s', raw)
+    sep = rb'(?:\s|#[^\n]*\n)+'
+    mm = re.match(rb'P5' + sep + rb'(\d+)' + sep + rb'(\d+)' + sep + rb'(\d+)\s', raw)
+    if not mm:
+        raise ValueError(f'{pgm_path}: not a binary PGM (P5)')
     w, h = int(mm[1]), int(mm[2])
     px = np.frombuffer(raw[mm.end():mm.end() + w * h], np.uint8).reshape(h, w)[::-1]
     y = open(yaml_path).read()
-    ox, oy = map(float, re.search(r'origin:\s*\[([-\d.eE+]+),\s*([-\d.eE+]+)', y).groups())
+    ox, oy = map(float, re.search(r'origin:\s*\[\s*([-\d.eE+]+),\s*([-\d.eE+]+)', y).groups())
     res = float(re.search(r'resolution:\s*([\d.eE+-]+)', y).group(1))
+    return px, res, ox, oy
+
+
+def truth_points(pgm_path, yaml_path):
+    """True wall cells (dark pixels) from a ground-truth map image + map yaml (resolution, origin)."""
+    px, res, ox, oy = _read_truth(pgm_path, yaml_path)
     ty, tx = np.nonzero(px < 50)
     return np.stack([ox + (tx + .5) * res, oy + (ty + .5) * res], 1)
 
 
 def truth_free_points(pgm_path, yaml_path):
     """Known-free cells (light pixels, > 250) of the ground-truth image, in the same form as truth_points."""
-    raw = open(pgm_path, 'rb').read()
-    mm = re.match(rb'P5\s+(\d+)\s+(\d+)\s+(\d+)\s', raw)
-    w, h = int(mm[1]), int(mm[2])
-    px = np.frombuffer(raw[mm.end():mm.end() + w * h], np.uint8).reshape(h, w)[::-1]
-    y = open(yaml_path).read()
-    ox, oy = map(float, re.search(r'origin:\s*\[([-\d.eE+]+),\s*([-\d.eE+]+)', y).groups())
-    res = float(re.search(r'resolution:\s*([\d.eE+-]+)', y).group(1))
+    px, res, ox, oy = _read_truth(pgm_path, yaml_path)
     ty, tx = np.nonzero(px > 250)
     return np.stack([ox + (tx + .5) * res, oy + (ty + .5) * res], 1)
 

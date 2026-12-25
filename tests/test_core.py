@@ -121,3 +121,11 @@ def test_trajectory_error_zero_when_map_odom_corrects_exactly_and_nonzero_when_s
     assert bad['ate_rmse_m'] > 0.1
     assert trajectory_error([], ob[:1], t, gt) is None
     assert trajectory_error([], ob, t + 100, gt) is None       # no time overlap
+
+
+def test_truth_points_accepts_pgm_header_comment(tmp_path):
+    from slam_score.core import truth_free_points, truth_points
+    (tmp_path / 'm.pgm').write_bytes(b'P5\n# CREATOR: GIMP\n2 1\n255\n' + bytes([0, 254]))
+    (tmp_path / 'm.yaml').write_text('resolution: 0.5\norigin: [1.0, 2.0, 0]\n')
+    assert truth_points(tmp_path / 'm.pgm', tmp_path / 'm.yaml').tolist() == [[1.25, 2.25]]
+    assert truth_free_points(tmp_path / 'm.pgm', tmp_path / 'm.yaml').tolist() == [[1.75, 2.25]]

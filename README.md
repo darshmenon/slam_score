@@ -34,8 +34,8 @@ Re-run 2026-12-19 on the recorded bag itself (`/home/asimov/overnight/slam3d_liv
 The same map had been scored 55% by a live probe whose reference map was missing most walls; this tool gave the 86% and showed the real defect was ghost cells, not blur. A config change meant to remove the ghost cells has not been confirmed yet. Only the last 217 s of that run were recorded, and it is one run in one world.
 
 ## Limits
-- The truth map must be in the same frame as `/map` (same origin and spawn). It does not align the two.
-- Wall cells only; no pose error, no free-space check.
+- The truth map must be in the same frame as `/map` (same origin and spawn), or pass `--align`. A truth map from [nav_explore_eval](https://github.com/darshmenon/nav_explore_eval) `truth-from-world` is in the Gazebo world frame, so use `--align` when the robot did not spawn at the world origin.
+- Scores wall cells; `--ate` and `--free-check` add pose error and a free-space check.
 - Needs ROS 2 (`rosbag2_py`) for the command line; the helpers in `slam_score.core` need only numpy and scipy.
 - Tested on synthetic grids. One real use so far: a Gazebo maze with a 3D-lidar RTAB-Map run.
 - Tested on: 2026-12-20, one saved rosnav Gazebo maze bag (3D-lidar RTAB-Map, 692 s, `/map` `/ground_truth` `/tf`) scored against rosnav's saved `map_maze` map as truth, default settings: FAIL (44% of walls within 10 cm, median 11.9 cm, 787 ghost cells over 0.5 m). That truth map was saved from a SLAM run, not drawn from the world geometry, so the FAIL says little about the SLAM run itself. Simulated robot only.

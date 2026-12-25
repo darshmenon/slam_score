@@ -126,6 +126,40 @@ def ate_rpe(est_xy, gt_xy, delta=10, align=True):
     return dict(ate_rmse_m=ate, rpe_rmse_m=rpe, rpe_delta=k, n=int(len(e)))
 
 
+def _interp_pose(series, t):
+    """Linear pose (x, y, yaw) at time t from rows (t, x, y, yaw), clamped at the ends; yaw is interpolated unwrapped."""
+    a = np.asarray(series, float)
+    yaw = np.unwrap(a[:, 3])
+    return np.interp(t, a[:, 0], a[:, 1]), np.interp(t, a[:, 0], a[:, 2]), np.interp(t, a[:, 0], yaw)
+
+
+def estimated_path(map_odom, odom_base, times=None):
+    """The SLAM estimate of the base position in the map frame: map->odom (held at its latest value, since it is
+    published in steps) composed with odom->base_link (interpolated). Both are rows (t, x, y, yaw) in seconds.
+    Sampled at `times` (default: the odom->base_link stamps). Returns (times, (N,2) xy). If map->odom was never
+    published the odom path itself is returned, which is what a SLAM that stopped publishing would give."""
+    ob = np.asarray(odom_base, float)
+    if len(ob) < 2:
+        raise ValueError('need at least 2 odom->base_link samples')
+    ts = ob[:, 0] if times is None else np.asarray(times, float)
+    bx, by, byaw = _interp_pose(ob, ts)
+    if len(map_odom) == 0:
+        return ts, np.column_stack([bx, by])
+    mo = np.asarray(map_odom, float)
+    idx = np.clip(np.searchsorted(mo[:, 0], ts, side='right') - 1, 0, len(mo) - 1)
+    mx, my, myaw = mo[idx, 1], mo[idx, 2], mo[idx, 3]
+    c, sn = np.cos(myaw), np.sin(myaw)
+    return ts, np.column_stack([mx + c * bx - sn * by, my + sn * bx + c * by])
+
+
+def match_truth(t_est, t_gt, gt_xy):
+    """Truth position at each estimate time by linear interpolation; estimate times outside the truth span are dropped.
+    Returns (keep mask, (M,2) truth)."""
+    t_est, t_gt, g = np.asarray(t_est, float), np.asarray(t_gt, float), np.asarray(gt_xy, float)
+    keep = (t_est >= t_gt[0]) & (t_est <= t_gt[-1])
+    return keep, np.column_stack([np.interp(t_est[keep], t_gt, g[:, 0]), np.interp(t_est[keep], t_gt, g[:, 1])])
+
+
 def overlay_plot(slam_pts, true_pts, path, title=''):
     """PNG: true walls grey, SLAM wall cells within 10 cm blue, 10-50 cm orange, over 50 cm red (ghost cells)."""
     import matplotlib

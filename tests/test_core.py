@@ -90,3 +90,34 @@ def test_ate_rpe_align_removes_a_rigid_offset():
     noisy = gt + np.random.default_rng(0).normal(0, 0.05, gt.shape)
     r = ate_rpe(noisy, gt)
     assert 0.03 < r['ate_rmse_m'] < 0.08 and r['rpe_rmse_m'] > 0
+
+
+def _rows(t, x, y, yaw):
+    return np.column_stack([t, x, y, yaw])
+
+
+def test_estimated_path_composes_map_odom_with_odom_base():
+    from slam_score.core import estimated_path
+    t = np.arange(0, 10, 0.1)
+    ob = _rows(t, 0.5 * t, 0 * t, 0 * t)                       # drives along odom x
+    mo = _rows([0.0], [2.0], [1.0], [np.pi / 2])               # map->odom rotated 90 deg, shifted
+    _, est = estimated_path(mo, ob)
+    assert np.allclose(est[0], [2.0, 1.0]) and np.allclose(est[-1], [2.0, 1.0 + 0.5 * t[-1]])
+    _, plain = estimated_path([], ob)
+    assert np.allclose(plain[:, 0], 0.5 * t)
+
+
+def test_trajectory_error_zero_when_map_odom_corrects_exactly_and_nonzero_when_stale():
+    from slam_score.cli import trajectory_error
+    t = np.arange(0, 20, 0.1)
+    gt = np.column_stack([t, 0.3 * np.sin(t)])
+    drift = 0.02 * t                                           # odometry drifts in x
+    ob = _rows(t, t + drift, 0.3 * np.sin(t), 0 * t)
+    # SLAM keeps map->odom correcting the drift exactly (stepwise every 0.1 s)
+    mo = _rows(t, -drift, 0 * t, 0 * t)
+    good = trajectory_error(mo, ob, t, gt, align=False)
+    assert good['ate_rmse_m'] < 1e-9
+    bad = trajectory_error([], ob, t, gt, align=False)         # map->odom never published: raw odometry drift remains
+    assert bad['ate_rmse_m'] > 0.1
+    assert trajectory_error([], ob[:1], t, gt) is None
+    assert trajectory_error([], ob, t + 100, gt) is None       # no time overlap

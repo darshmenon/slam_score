@@ -9,7 +9,7 @@ python3 -m slam_score BAG --truth-pgm truth.pgm --truth-yaml truth.yaml --max-gh
 Reads `/map` (last message), `/ground_truth` (`nav_msgs/Odometry`) and `/tf` from the bag. Reports:
 
 - % of SLAM wall cells within 10 cm of a true wall, plus mean and median distance
-- percent of true wall cells that have a SLAM wall cell within 10 cm (completeness); `--json` prints everything as one JSON line; `--align` first fits the map to the truth with rigid ICP (use it when the map frame is offset); `--free-check` reports how many known-free truth cells hold a SLAM wall cell
+- percent of true wall cells that have a SLAM wall cell within 10 cm (completeness); `--json` prints everything as one JSON line; `--align` first fits the map to the truth with rigid ICP (use it when the map frame is offset); `--ate` adds the trajectory error (ATE and RPE) of `map->odom` x `odom->base_link` against `/ground_truth` (message handling tested on synthetic arrays only, bag path not run); `--free-check` reports how many known-free truth cells hold a SLAM wall cell
 - ghost cells: wall cells more than 0.5 m and more than 1 m from any true wall
 - travelled distance from ground truth (below `--min-travel` the run is INVALID, not FAIL)
 - longest gap between `map->odom` updates
